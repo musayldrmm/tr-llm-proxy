@@ -1,0 +1,11 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Local translation model (downloaded by scripts/download-model.sh, not committed)
+models/
+
+# Logs / scratch
+*.log
