@@ -132,3 +132,91 @@ if __name__ == "__main__":
     import sys
     fn = {"tr": translate_tr_en, "en": translate_en_tr}[sys.argv[1]]
     print(fn(sys.stdin.read()))
+
+
+# --- session-only URL correction -------------------------------------------
+# Fixes the MODEL\x27s mangled echoes of URLs the user actually typed this session.
+# Anchors ONLY to hosts seen in input; nothing is persisted (cleared on restart).
+_URL_TOKEN = re.compile(r"https?://[^\s)\]]+|(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,24}(?:/[^\s)\]]*)?")
+_KNOWN_HOSTS = set()
+
+
+def _host_of(tok):
+    t = tok.split("://", 1)[1] if "://" in tok else tok
+    return t.split("/", 1)[0].lower()
+
+
+def _split_url(tok):
+    i = tok.find("://"); start = i + 3 if i != -1 else 0
+    rest = tok[start:]; j = rest.find("/")
+    host = rest if j == -1 else rest[:j]
+    suffix = "" if j == -1 else rest[j:]
+    return tok[:start], host, suffix
+
+
+def _strip_www(h):
+    return h[4:] if h.startswith("www.") else h
+
+
+def note_known_urls(obj):
+    """Record correct hosts from user input. Ephemeral; never written to disk."""
+    if isinstance(obj, str):
+        for m in _URL_TOKEN.finditer(obj):
+            h = _host_of(m.group(0))
+            if "." in h:
+                _KNOWN_HOSTS.add(h)
+    elif isinstance(obj, list):
+        for x in obj:
+            note_known_urls(x)
+    elif isinstance(obj, dict):
+        note_known_urls(obj.get("text") or obj.get("content") or "")
+
+
+def _lev(a, b):
+    if a == b:
+        return 0
+    if abs(len(a) - len(b)) > 4:
+        return 99
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        for j, cb in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[-1] + 1, prev[j - 1] + (ca != cb)))
+        prev = cur
+    return prev[len(b)]
+
+
+def fix_known_urls(text):
+    """Replace a host that is a near-miss (<=~15%, same TLD, unambiguous) of a
+    user-typed host with the correct one. Exact and clearly-different hosts are left alone."""
+    if not text or not _KNOWN_HOSTS or not isinstance(text, str):
+        return text
+
+    def repl(m):
+        tok = m.group(0)
+        pre, host, suf = _split_url(tok)
+        hl = host.lower()
+        if "." not in hl or hl in _KNOWN_HOSTS:
+            return tok
+        hs = _strip_www(hl)
+        best, bestd, amb = None, 99, False
+        for k in _KNOWN_HOSTS:
+            d = min(_lev(hl, k), _lev(hs, _strip_www(k)))
+            if d < bestd:
+                best, bestd, amb = k, d, False
+            elif d == bestd:
+                amb = True
+        if best is None or amb or bestd == 0:
+            return tok
+        if bestd > min(3, max(1, int(len(best) * 0.2))):
+            return tok
+        if hl.rsplit(".", 1)[-1] != best.rsplit(".", 1)[-1]:   # TLD must match
+            return tok
+        corrected = best
+        if hl.startswith("www.") and not corrected.startswith("www."):
+            corrected = "www." + corrected
+        elif not hl.startswith("www.") and corrected.startswith("www."):
+            corrected = corrected[4:]
+        return pre + corrected + suf
+
+    return _URL_TOKEN.sub(repl, text)

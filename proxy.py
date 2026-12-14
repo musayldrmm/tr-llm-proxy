@@ -134,7 +134,7 @@ def openai_to_anthropic(o, model):
     msg = choice.get("message", {}) or {}
     blocks = []
     if msg.get("content"):
-        blocks.append({"type": "text", "text": mt.translate_en_tr(msg["content"])})
+        blocks.append({"type": "text", "text": mt.fix_known_urls(mt.translate_en_tr(msg["content"]))})
     for tcall in msg.get("tool_calls") or []:
         fn = tcall.get("function", {})
         try:
@@ -246,6 +246,7 @@ class Handler(BaseHTTPRequestHandler):
     def handle_openai(self, data):
         for m in data.get("messages", []):
             if m.get("role") == "user" and m.get("content"):
+                mt.note_known_urls(m["content"])
                 m["content"] = tr_in_content(m["content"])
         want_stream = bool(data.get("stream"))
         data["stream"] = False
@@ -254,7 +255,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             msg = resp["choices"][0]["message"]
             if msg.get("content"):
-                msg["content"] = mt.translate_en_tr(msg["content"])
+                msg["content"] = mt.fix_known_urls(mt.translate_en_tr(msg["content"]))
         except (KeyError, IndexError):
             pass
         if not want_stream:
@@ -279,6 +280,9 @@ class Handler(BaseHTTPRequestHandler):
     # ---- Anthropic front-end (Claude Code) ----
     def handle_anthropic(self, data):
         want_stream = bool(data.get("stream"))
+        for m in data.get("messages", []):
+            if m.get("role") == "user":
+                mt.note_known_urls(m.get("content"))
         oai_req = anthropic_to_openai(data)
         oai_resp = post_upstream("/v1/chat/completions", oai_req)
         a_resp = openai_to_anthropic(oai_resp, data.get("model", "local"))
