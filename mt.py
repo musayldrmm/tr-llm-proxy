@@ -44,8 +44,10 @@ def _raw(text, src, tgt):
 
 # spans never to translate: inline code, URLs, paths, filenames, flags, CONSTANTS, numbers
 _PROTECT = re.compile(
-    r"(`[^`]*`"
+    r"(\[[^\]]*\]\([^)\s]+\)"
+    r"|`[^`]*`"
     r"|https?://\S+"
+    r"|(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,24}(?:/[^\s]*)?"
     r"|~?/?[\w.-]+/[\w./-]*"
     r"|\b[\w.-]+\.(?:py|js|ts|sh|md|json|txt|c|cpp|h|go|rs|java|yaml|yml|toml|cfg|ini|log|gguf|apk|xml|html|css|png|jpg|pdf)\b"
     r"|\B--?[A-Za-z][\w-]*"
@@ -53,7 +55,7 @@ _PROTECT = re.compile(
     r"|\b\d[\d.,:/x_-]*\b)"
 )
 _LEAD = re.compile(r"^(\s*(?:[-*+]|\d+[.)]|#{1,6}|>)+\s*)")
-_PH = re.compile(r"\[\s*\[\s*(\d+)\s*\]\s*\]")
+_PH = re.compile(r"\[\s*\[?\s*(\d+)\s*\]\s*\]?")
 
 
 def _has_letters(s):
@@ -75,7 +77,7 @@ def _translate_line(line, src, tgt):
     if not _has_letters(masked):
         return line
     # translate one sentence at a time: NLLB can drop sentences if given several at once
-    pieces = re.split(r"(?<=[.!?:])\s+", masked)
+    pieces = re.split(r"(?<=[.!?])\s+", masked)
     out = " ".join(_raw(p, src, tgt) if _has_letters(p) else p for p in pieces)
     for i, s in enumerate(spans):
         new, n = _PH.subn(lambda mo: s if int(mo.group(1)) == i else mo.group(0), out)
