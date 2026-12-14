@@ -253,7 +253,7 @@ class Handler(BaseHTTPRequestHandler):
         resp = post_upstream("/v1/chat/completions", data)
         try:
             msg = resp["choices"][0]["message"]
-            if msg.get("content") and not msg.get("tool_calls"):
+            if msg.get("content"):
                 msg["content"] = mt.translate_en_tr(msg["content"])
         except (KeyError, IndexError):
             pass
@@ -263,9 +263,13 @@ class Handler(BaseHTTPRequestHandler):
         ch = resp["choices"][0]
         base = {"id": resp.get("id", "chatcmpl"), "object": "chat.completion.chunk",
                 "created": resp.get("created", int(time.time())), "model": resp.get("model", "")}
-        chunks = [{**base, "choices": [{"index": 0, "delta": {"role": "assistant"}, "finish_reason": None}]},
-                  {**base, "choices": [{"index": 0, "delta": {"content": ch["message"].get("content", "")}, "finish_reason": None}]},
-                  {**base, "choices": [{"index": 0, "delta": {}, "finish_reason": ch.get("finish_reason", "stop")}]}]
+        m = ch["message"]
+        chunks = [{**base, "choices": [{"index": 0, "delta": {"role": "assistant"}, "finish_reason": None}]}]
+        if m.get("content"):
+            chunks.append({**base, "choices": [{"index": 0, "delta": {"content": m["content"]}, "finish_reason": None}]})
+        for i, tc in enumerate(m.get("tool_calls") or []):
+            chunks.append({**base, "choices": [{"index": 0, "delta": {"tool_calls": [{**tc, "index": i}]}, "finish_reason": None}]})
+        chunks.append({**base, "choices": [{"index": 0, "delta": {}, "finish_reason": ch.get("finish_reason", "stop")}]})
         body = "".join(f"data: {json.dumps(c, ensure_ascii=False)}\n\n" for c in chunks)
         if resp.get("usage"):
             body += f"data: {json.dumps({**base, 'choices': [], 'usage': resp['usage']}, ensure_ascii=False)}\n\n"
