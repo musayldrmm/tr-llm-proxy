@@ -138,7 +138,7 @@ def openai_to_anthropic(o, model):
     for tcall in msg.get("tool_calls") or []:
         fn = tcall.get("function", {})
         try:
-            args = json.loads(fn.get("arguments") or "{}")
+            args = json.loads(mt.fix_known_urls(fn.get("arguments") or "{}"))
         except Exception:
             args = {}
         blocks.append({"type": "tool_use", "id": tcall.get("id") or ("toolu_" + uuid.uuid4().hex[:24]),
@@ -256,6 +256,10 @@ class Handler(BaseHTTPRequestHandler):
             msg = resp["choices"][0]["message"]
             if msg.get("content"):
                 msg["content"] = mt.fix_known_urls(mt.translate_en_tr(msg["content"]))
+            for tc in msg.get("tool_calls") or []:
+                fn = tc.get("function") or {}
+                if fn.get("arguments"):
+                    fn["arguments"] = mt.fix_known_urls(fn["arguments"])
         except (KeyError, IndexError):
             pass
         if not want_stream:
