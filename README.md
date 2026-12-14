@@ -1,5 +1,7 @@
 # tr-llm-proxy
 
+**English** · [Türkçe](README.tr.md)
+
 A tiny local proxy that lets you talk to a local LLM **in Turkish** while the model
 actually works **in English** — which many smaller open models do noticeably better.
 
